@@ -31,7 +31,7 @@ The scenarios deliberately cross category boundaries so a fault in one evidence 
 - provider-fallback
 - mixed-faults
 
-The `aging-ssd` fixture includes the historical 36% remaining-life case. The expected invariant is **36% remaining / 64% endurance used**, never 0% remaining or 100% used.
+The `aging-ssd` fixture includes the historical HP E7 case: vendor raw counter 36 with normalized life 64. The expected invariant is **64% remaining / 36% endurance used**, never 0% remaining or 100% used.
 
 ## Required invariants
 

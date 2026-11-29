@@ -11,9 +11,9 @@ Windows-first, offline, read-only PC health inspection and printable reporting t
 - Basic battery and Device Manager condition
 - Evidence-based assessments without an invented overall health percentage
 - In-app report preview, Windows printing/PDF printing, JSON evidence, text summary and downloadable diagnostic log
-- Optional 60-second staged CPU load test with live temperature monitoring, manual cancellation and a 90°C safety abort
-- Individual storage inspector for focused review of acquired physical-drive evidence
-- No ERP connection, cloud requirement, repair, cleanup, update or system modification
+- Optional 60-second staged CPU load test with live temperature monitoring, manual cancellation and 87°C/90°C safety aborts
+- Focused storage inspection backend for reviewing evidence captured during a completed full-system inspection (no separate selection UI)
+- No ERP connection, cloud requirement, repair, cleanup, update or permanent system modification (see the documented temporary PawnIO exception in the Safety boundary)
 
 ## Supported systems
 
@@ -36,7 +36,7 @@ Or from a Visual Studio Developer PowerShell:
 msbuild A2ZSysIns.sln /restore /p:Configuration=Release /p:Platform=x64
 ```
 
-The official Windows artifact workflow additionally downloads and verifies the external storage tools before packaging them. A manually built folder must either use that packaged artifact or provide the portable CrystalDiskInfo folder through `A2Z_CRYSTALDISKINFO_PATH` for the last-resort fallback.
+The official Windows artifact workflow downloads, signature-verifies and hashes the external storage tools before packaging them. A manually built folder must use that packaged artifact: the last-resort CrystalDiskInfo fallback only executes a signed executable from the application's own `tools\CrystalDiskInfo` folder, never a path from an environment variable, the Desktop or Program Files.
 
 ## Diagnostic adapters
 
@@ -56,16 +56,21 @@ Review and comply with third-party licences when redistributing the application.
 
 ## Safety boundary
 
-System Inspector is an inspection tool. It does not run repair switches, SMART self-tests, SFC, DISM repair, CHKDSK repair, cleanup, optimization, driver installation, or Windows updates. The CPU stress test is an explicit, technician-started exception: it never runs automatically, lasts at most 60 seconds, requires an actual CPU temperature sensor and stops at 90°C or when monitoring is lost.
+System Inspector is an inspection tool. It does not run repair switches, SMART self-tests, SFC, DISM repair, CHKDSK repair, cleanup, optimization, driver installation, or Windows updates. Two explicit, technician-controlled exceptions exist:
+
+- **Temporary PawnIO driver:** when a modern low-level hardware access driver is needed for sensor readings, Inspector temporarily installs the signed, hash-verified PawnIO 2.2.0 driver and removes it when the session finishes (or at startup after an interrupted session). A pre-existing installation is never modified or removed.
+- **CPU stress test:** never runs automatically, lasts at most 60 seconds, requires an actual CPU temperature sensor and stops at 87°C early-abort / 90°C hard limit or when monitoring is lost.
+
+No repair, cleanup, optimization or update operation is performed.
 
 ## Validation and calibration
 
 Pass 8 synthetic validation is merged into `main` and protects the core evidence/assessment behavior. Pass 9 documents the supported storage boundary in `docs/STORAGE_SUPPORT_MATRIX.md`.
 
-Pass 10 is prepared by `docs/REAL_MACHINE_CALIBRATION.md`. That protocol requires representative physical machines, independent ground truth and preserved logs/JSON. The first physical HP desktop run exposed a real packaging gap: the tested application package did not contain `smartctl.exe`, so both physical drives were left unassessed by SMART. This is now recorded as DEV-013 and the corrected artifact pipeline includes both smartmontools and a CrystalDiskInfo `/CopyExit` recovery path. The repository must not claim final calibration until the corrected package has been rerun on representative machines.
+Pass 10 is prepared by `docs/REAL_MACHINE_CALIBRATION.md`. That protocol requires representative physical machines, independent ground truth and preserved logs/JSON. The first physical HP desktop run exposed a real packaging gap: the tested application package did not contain `smartctl.exe`, so both physical drives were left unassessed by SMART. This is now recorded as DEV-010 and the corrected artifact pipeline includes both smartmontools and a CrystalDiskInfo `/CopyExit` recovery path. The repository must not claim final calibration until the corrected package has been rerun on representative machines.
 
-Reproducible discrepancies are converted into regression fixtures and recorded in `docs/THE_PROBLEMS_WE_FOUND_IN_DEVELOPMENT.md`.
+Reproducible discrepancies are converted into regression fixtures and recorded in `docs/THE_PROBLEMS_WE_FOUND_IN_DEVELOPMENT.md`. The development-machine physical calibration run against pinned CrystalDiskInfo 9.9.2 ground truth is recorded in `docs/PHYSICAL_CALIBRATION_RESULT.md`; that run found and fixed five real fallback/parsing defects.
 
 ## Important limitation
 
-The report is a read-only screening snapshot. SMART, Windows events and a short temperature sample cannot guarantee future reliability or prove a single root cause. Ruleset `2.0-evidence-only` withholds an overall percentage until cross-category evidence is calibrated and the resulting model is shown to be useful rather than falsely precise.
+The report is a read-only screening snapshot. SMART, Windows events and a short temperature sample cannot guarantee future reliability or prove a single root cause. Ruleset `2.5-customer-health` withholds an overall percentage until cross-category evidence is calibrated and the resulting model is shown to be useful rather than falsely precise.

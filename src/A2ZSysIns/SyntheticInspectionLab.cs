@@ -188,7 +188,16 @@ namespace A2ZSysIns
                 var d = Drive(scenario == "aging-ssd" ? "HS-SSD-WAVE(S) 256G" : "SYN-SSD-256G", scenario == "aging-ssd" ? "30128481982" : "SYN-SSD", 256L * 1000 * 1000 * 1000, "SATA", r);
                 d.SmartPassed = true;
                 var life = scenario == "aging-ssd" ? 36 : 82 + r.Next(0, 15);
-                d.SmartAttributes.Add(Attr(231, "SSD_Life_Left", life, true));
+                var lifeAttribute = Attr(231, "SSD_Life_Left", life, true);
+                if (scenario == "aging-ssd")
+                {
+                    // Real HP E7 case: vendor raw counter is 36, normalized life is 64.
+                    lifeAttribute.RawValue = 36;
+                    lifeAttribute.NormalizedValue = 64;
+                    lifeAttribute.WorstValue = 64;
+                    lifeAttribute.RawString = "36";
+                }
+                d.SmartAttributes.Add(lifeAttribute);
                 d.SmartAttributes.Add(Attr(5, "Reallocated_Sector_Ct", 0, true));
                 d.SmartAttributes.Add(Attr(197, "Current_Pending_Sector", 0, true));
                 d.SmartAttributes.Add(Attr(198, "Offline_Uncorrectable", 0, true));
@@ -207,8 +216,8 @@ namespace A2ZSysIns
                 x.Measurements.Add(new Measurement { Target = "Provider attempt — storage", Source = p, Status = scenario == "provider-fallback" && p == "smartctl" ? "Failed" : "Observed", Reason = scenario == "provider-fallback" && p == "smartctl" ? "Synthetic provider failure; fallback required" : "Synthetic provider response", Response = p });
             if (scenario == "conflicting-providers")
             {
-                x.Measurements.Add(new Measurement { Target = "Storage provenance — life", Source = "smartctl", Status = "Observed", Reason = "36% remaining", Response = "36" });
-                x.Measurements.Add(new Measurement { Target = "Storage provenance — life", Source = "CrystalDiskInfo", Status = "Observed", Reason = "64% used / 36% remaining", Response = "36" });
+                x.Measurements.Add(new Measurement { Target = "Storage provenance — life", Source = "smartctl", Status = "Observed", Reason = "64% remaining (normalized)", Response = "64" });
+                x.Measurements.Add(new Measurement { Target = "Storage provenance — life", Source = "CrystalDiskInfo", Status = "Observed", Reason = "64% remaining / 36% used (raw counter 36)", Response = "36" });
             }
             if (scenario == "provider-fallback")
                 x.Measurements.Add(new Measurement { Target = "Storage provenance — temperature", Source = "LibreHardwareMonitor", Status = "Observed", Reason = "Fallback provider supplied temperature", Response = "48 C" });
@@ -236,10 +245,10 @@ namespace A2ZSysIns
                 foreach (var d in r.Drives)
                 {
                     var life = d.SmartAttributes.FirstOrDefault(a => a != null && a.Id == 231 && a.SemanticsValidated);
-                    if (life != null && life.RawValue == 36 && Math.Abs((d.RemainingLifePercent ?? -1) - 36) > 0.01) Fail("SSD life 36 was not preserved as 36% remaining");
-                    if (life != null && life.RawValue == 36 && Math.Abs((d.EnduranceUsedPercent ?? -1) - 64) > 0.01) Fail("SSD endurance 36% remaining was not normalized to 64% used");
+                    if (life != null && life.NormalizedValue == 64 && Math.Abs((d.RemainingLifePercent ?? -1) - 64) > 0.01) Fail("SSD normalized life 64 was not preserved as 64% remaining");
+                    if (life != null && life.NormalizedValue == 64 && Math.Abs((d.EnduranceUsedPercent ?? -1) - 36) > 0.01) Fail("SSD endurance 64% remaining was not normalized to 36% used");
                     if (d.SmartPassed == true && d.SmartStatus.IndexOf("not a health percentage", StringComparison.OrdinalIgnoreCase) < 0) Fail("SMART threshold pass was converted into a health percentage");
-                    if (d.SmartAttributes.Any(a => a.SemanticsValidated && a.Id == 231 && a.RawValue.HasValue && a.RawValue.Value == 36) && d.RemainingLifePercent == 0) Fail("Missing/invalid normalization manufactured zero life");
+                    if (d.SmartAttributes.Any(a => a.SemanticsValidated && a.Id == 231 && a.RawValue.HasValue && a.RawValue.Value == 36) && d.RemainingLifePercent == 0) Fail("Vendor raw counter 36 was mistaken for zero remaining life");
                 }
             }
             if (result.Scenario == "failing-hdd" || result.Scenario == "mixed-faults")

@@ -68,6 +68,20 @@ namespace A2ZSysIns.Tests
         }
 
         [TestMethod]
+        public void UnvalidatedAtaAttributeIsNotScoredAsCriticalFailure()
+        {
+            var r = new InspectionReport { InspectionId = "unvalidated-ata" };
+            var drive = new DriveInfoRecord { Model = "Vendor drive", SmartPassed = true };
+            // A raw attribute ID without a validated smartctl attribute name must
+            // stay raw evidence, never become a critical SMART finding.
+            drive.Attributes["ATA_197"] = 12;
+            r.Drives.Add(drive);
+            Scoring.Calculate(r);
+            Assert.IsFalse(r.Findings.Any(x => x.Severity == "Critical"), "Raw ATA ID alone must not produce a critical finding.");
+            Assert.AreEqual("No flagged indicators in available data", drive.Assessment);
+        }
+
+        [TestMethod]
         public void SfcClassifierRecognizesNullInterleavedOutput()
         {
             var raw = string.Join("\0", "Windows Resource Protection did not find any integrity violations".ToCharArray()) + "\0";

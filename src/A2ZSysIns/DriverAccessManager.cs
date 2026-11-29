@@ -67,7 +67,7 @@ namespace A2ZSysIns
                     return true;
                 }
 
-                if (!_ownedPawnIo && (PawnIoServiceKeyPresent() || FindPawnIoOemInf().Count > 0))
+                if (!_ownedPawnIo && (PawnIoServiceKeyPresent() || PawnIoResidueCleaner.FindPawnIoOemInf().Count > 0))
                 {
                     detail = "An existing PawnIO service or driver package was detected without Inspector ownership. The Inspector will not install over or remove it.";
                     EvidenceEngine.Log(report, "PawnIO deployment blocked", detail);
@@ -94,7 +94,7 @@ namespace A2ZSysIns
                     return false;
                 }
 
-                _baselinePawnIoInf = FindPawnIoOemInf();
+                _baselinePawnIoInf = PawnIoResidueCleaner.FindPawnIoOemInf();
                 var ownership = "PawnIO 2.2.0|installerSha256=" + hash + "|baselineInf=" + string.Join(",", _baselinePawnIoInf);
                 PortableSessionLog.RecordOwnedResource("planned-driver-install", "PawnIO-2.2.0", ownership);
                 SessionRecoveryJournal.RecordOwnedResource("planned-driver-install", "PawnIO-2.2.0", ownership);
@@ -102,7 +102,7 @@ namespace A2ZSysIns
 
                 var exit = RunInstaller(current.BundledInstaller, "-install -silent", report, "install");
                 var afterInstall = DetectPawnIo();
-                var newInf = FindPawnIoOemInf().Except(_baselinePawnIoInf, StringComparer.OrdinalIgnoreCase).Any();
+                var newInf = PawnIoResidueCleaner.FindPawnIoOemInf().Except(_baselinePawnIoInf, StringComparer.OrdinalIgnoreCase).Any();
                 var servicePresent = PawnIoServiceKeyPresent();
 
                 if (afterInstall.Installed || newInf || servicePresent)
@@ -148,7 +148,7 @@ namespace A2ZSysIns
             lock (Sync)
             {
                 _baselinePawnIoInf = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                _ownedPawnIo = DetectPawnIo().Installed || PawnIoServiceKeyPresent() || FindPawnIoOemInf().Count > 0;
+                _ownedPawnIo = DetectPawnIo().Installed || PawnIoServiceKeyPresent() || PawnIoResidueCleaner.FindPawnIoOemInf().Count > 0;
                 if (!_ownedPawnIo)
                 {
                     PortableSessionLog.Write("Previous PawnIO recovery", "Previous session " + previousSession + " proved ownership, but no PawnIO residue is currently detectable.");
@@ -184,7 +184,7 @@ namespace A2ZSysIns
                     else
                         EvidenceEngine.Log(report, "PawnIO uninstall warning", "Verified bundled installer unavailable; continuing with owned DriverStore cleanup verification.");
 
-                    var currentInf = FindPawnIoOemInf();
+                    var currentInf = PawnIoResidueCleaner.FindPawnIoOemInf();
                     foreach (var inf in currentInf.Except(_baselinePawnIoInf, StringComparer.OrdinalIgnoreCase).ToArray())
                     {
                         string output;
@@ -197,7 +197,7 @@ namespace A2ZSysIns
                     // removal succeeded. SCM deletion is ownership-gated and may require reboot.
                     if (PawnIoServiceKeyPresent()) PawnIoResidueCleaner.CleanupCurrentSessionServiceResidue();
 
-                    var remainingNewInf = FindPawnIoOemInf().Except(_baselinePawnIoInf, StringComparer.OrdinalIgnoreCase).ToArray();
+                    var remainingNewInf = PawnIoResidueCleaner.FindPawnIoOemInf().Except(_baselinePawnIoInf, StringComparer.OrdinalIgnoreCase).ToArray();
                     var registryPresent = DetectPawnIo().Installed;
                     var servicePresent = PawnIoServiceKeyPresent();
                     var clean = !registryPresent && !servicePresent && remainingNewInf.Length == 0;
@@ -270,26 +270,6 @@ namespace A2ZSysIns
                 using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO")) return key != null;
             }
             catch { return true; }
-        }
-
-        private static HashSet<string> FindPawnIoOemInf()
-        {
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                var infDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF");
-                foreach (var path in Directory.GetFiles(infDir, "oem*.inf"))
-                {
-                    try
-                    {
-                        var text = File.ReadAllText(path);
-                        if (text.IndexOf("PawnIO", StringComparison.OrdinalIgnoreCase) >= 0) result.Add(Path.GetFileName(path));
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-            return result;
         }
 
         private static string Sha256(string path)

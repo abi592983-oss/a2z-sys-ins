@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -13,7 +14,7 @@ namespace A2ZSysIns
     // as an evidence source; A2Z interpretation and reporting remain authoritative.
     internal static class CrystalDiskInfoFallbackService
     {
-        private sealed class Block
+        internal sealed class Block
         {
             public string Model;
             public string Serial;
@@ -30,9 +31,17 @@ namespace A2ZSysIns
             if (executable == null)
             {
                 EvidenceEngine.Record(report, drive.DeviceId + " CrystalDiskInfo fallback", "CrystalDiskInfo", "Unavailable",
-                    "No portable CrystalDiskInfo executable was found. Set A2Z_CRYSTALDISKINFO_PATH or place the portable folder under tools\\CrystalDiskInfo.");
+                    "No signed portable CrystalDiskInfo executable was found in the application's tools\\CrystalDiskInfo folder. External paths are not executed.");
                 return false;
             }
+            string signer;
+            if (!IsSignedExecutable(executable, out signer))
+            {
+                EvidenceEngine.Record(report, drive.DeviceId + " CrystalDiskInfo fallback", "CrystalDiskInfo", "Unavailable",
+                    "The packaged CrystalDiskInfo executable has no embedded Authenticode signature and was not executed.");
+                return false;
+            }
+            EvidenceEngine.Log(report, "CrystalDiskInfo executable verified", Path.GetFileName(executable) + "; signer=" + signer);
 
             string tempRoot = null;
             try
@@ -96,60 +105,108 @@ namespace A2ZSysIns
             return Encoding.UTF8.GetString(bytes);
         }
 
+        // Only the executable shipped inside the application package may be launched
+        // while Inspector runs elevated. Environment variables, Desktop and Program
+        // Files paths are deliberately ignored: they are user-writable and would allow
+        // arbitrary code to run with administrator rights.
         private static string FindExecutable()
         {
-            var candidates = new List<string>();
-            var configured = Environment.GetEnvironmentVariable("A2Z_CRYSTALDISKINFO_PATH");
-            if (!string.IsNullOrWhiteSpace(configured)) candidates.Add(configured);
-            var root = AppDomain.CurrentDomain.BaseDirectory;
-            foreach (var relative in new[] { @"tools\CrystalDiskInfo\DiskInfo64S.exe", @"tools\CrystalDiskInfo\DiskInfo64.exe", @"tools\crystaldiskinfo\DiskInfo64S.exe", @"tools\crystaldiskinfo\DiskInfo64.exe", @"CrystalDiskInfo\DiskInfo64S.exe", @"CrystalDiskInfo\DiskInfo64.exe" }) candidates.Add(Path.Combine(root, relative));
-            foreach (var dir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
+            var root = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var portableRoot = Path.GetFullPath(Path.Combine(root, "tools", "CrystalDiskInfo"));
+            if (!portableRoot.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+            if (!Directory.Exists(portableRoot)) return null;
+            foreach (var name in new[] { "DiskInfo64S.exe", "DiskInfo64.exe" })
             {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
-                candidates.Add(Path.Combine(dir, "CrystalDiskInfo", "DiskInfo64S.exe"));
-                candidates.Add(Path.Combine(dir, "CrystalDiskInfo", "DiskInfo64.exe"));
-            }
-            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            candidates.Add(Path.Combine(desktop, "DiskInfo64S.exe"));
-            candidates.Add(Path.Combine(desktop, "DiskInfo64.exe"));
-            candidates.Add(Path.Combine(desktop, "CrystalDiskInfo", "DiskInfo64S.exe"));
-            candidates.Add(Path.Combine(desktop, "CrystalDiskInfo", "DiskInfo64.exe"));
-            foreach (var item in candidates.Where(x => !string.IsNullOrWhiteSpace(x)))
-            {
-                if (File.Exists(item)) return item;
-                if (Directory.Exists(item))
-                {
-                    var found = new[] { "DiskInfo64S.exe", "DiskInfo64.exe" }.Select(x => Path.Combine(item, x)).FirstOrDefault(File.Exists);
-                    if (found != null) return found;
-                }
+                var candidate = Path.GetFullPath(Path.Combine(portableRoot, name));
+                if (!candidate.StartsWith(portableRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                if (File.Exists(candidate)) return candidate;
             }
             return null;
         }
 
-        private static List<Block> ParseBlocks(string text)
+        private static bool IsSignedExecutable(string path, out string signer)
+        {
+            signer = "";
+            try
+            {
+                var certificate = X509Certificate.CreateFromSignedFile(path);
+                signer = certificate.Subject ?? "";
+                return !string.IsNullOrWhiteSpace(signer);
+            }
+            catch (Exception ex)
+            {
+                signer = ex.GetBaseException().Message;
+                return false;
+            }
+        }
+
+        internal static List<Block> ParseBlocks(string text)
         {
             var result = new List<Block>();
-            var matches = Regex.Matches(text ?? string.Empty, @"(?ms)^\s*Drive Name:\s*(?<model>[^\r\n]*)\r?\n(?<body>.*?)(?=\r?\n-{10,}\r?\n\r?\nStorage\s*\r?\n\s*Drive Name:|\z)");
-            foreach (Match match in matches)
+            var lines = (text ?? string.Empty).Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
+            Block current = null;
+            var body = new StringBuilder();
+            foreach (var line in lines)
             {
-                var block = new Block { Model = match.Groups["model"].Value.Trim(), Raw = match.Value.Trim() };
-                var body = match.Groups["body"].Value;
-                block.Serial = Field(body, "Serial Number");
-                block.Firmware = Field(body, "Firmware Version and Revision");
-                block.Health = Field(body, "Health Status");
-                block.SizeBytes = ParseSize(Field(body, "Disk Size"));
-                var attrMatches = Regex.Matches(body, @"(?m)^\s*(?<id>\d+)\s*,\s*(?<name>[^,\r\n]+?)\s*,\s*(?<value>[^,\r\n]+?)\s*,\s*(?<threshold>[^\r\n]+?)\s*$");
-                foreach (Match attr in attrMatches)
+                var header = Regex.Match(line, @"^\s*(?:Drive Name|Model)\s*:\s*(?<model>.+)$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+                if (header.Success)
                 {
-                    int id; long value; long threshold = 0;
-                    if (!int.TryParse(attr.Groups["id"].Value.Trim(), out id)) continue;
-                    if (!TryNumber(attr.Groups["value"].Value.Trim(), out value)) continue;
-                    TryNumber(attr.Groups["threshold"].Value.Trim(), out threshold);
-                    block.Attributes.Add(new SmartAttributeRecord { Id = id, Name = attr.Groups["name"].Value.Trim(), NormalizedValue = value, RawValue = value, Threshold = threshold, RawString = attr.Groups["value"].Value.Trim(), Source = "CrystalDiskInfo", SemanticsValidated = false });
+                    if (current != null) FinishBlock(current, body.ToString());
+                    current = new Block { Model = header.Groups["model"].Value.Trim() };
+                    result.Add(current);
+                    body = new StringBuilder();
+                    continue;
                 }
-                result.Add(block);
+                if (current != null) body.AppendLine(line);
             }
+            if (current != null) FinishBlock(current, body.ToString());
             return result;
+        }
+
+        private static void FinishBlock(Block block, string body)
+        {
+            block.Raw = body.ToString().Trim();
+            block.Serial = Field(body, "Serial Number");
+            block.Firmware = FirstField(body, "Firmware", "Firmware Version and Revision");
+            block.Health = Field(body, "Health Status");
+            block.SizeBytes = ParseSize(Field(body, "Disk Size"));
+            foreach (var line in body.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None))
+                AddAttribute(block, line);
+        }
+
+        private static void AddAttribute(Block block, string line)
+        {
+            // Legacy CSV export: "5, Reallocated Sectors Count, 0, 100"
+            var csv = Regex.Match(line, @"^\s*(?<id>\d+)\s*,\s*(?<name>[^,]+?)\s*,\s*(?<value>[^,]+?)\s*,\s*(?<threshold>[^\r\n]+?)\s*$");
+            if (csv.Success)
+            {
+                int id; long value; long threshold = 0;
+                if (!int.TryParse(csv.Groups["id"].Value.Trim(), out id)) return;
+                if (!TryNumber(csv.Groups["value"].Value.Trim(), out value)) return;
+                TryNumber(csv.Groups["threshold"].Value.Trim(), out threshold);
+                var raw = csv.Groups["value"].Value.Trim();
+                block.Attributes.Add(new SmartAttributeRecord { Id = id, Name = csv.Groups["name"].Value.Trim(), NormalizedValue = value, RawValue = value, Threshold = threshold, RawString = raw, Source = "CrystalDiskInfo", SemanticsValidated = false });
+                return;
+            }
+            // CrystalDiskInfo 9.x export: "01 000000000000 Critical Warning"
+            var nvme = Regex.Match(line, @"^\s*(?<id>[0-9A-Fa-f]{2})\s+(?<raw>[0-9A-Fa-f]{1,16})\s+(?<name>[^\r\n].*?)\s*$");
+            if (!nvme.Success) return;
+            var idValue = Convert.ToInt32(nvme.Groups["id"].Value, 16);
+            ulong rawValue;
+            if (!ulong.TryParse(nvme.Groups["raw"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rawValue) || rawValue > long.MaxValue) return;
+            var rawText = nvme.Groups["raw"].Value.Trim();
+            block.Attributes.Add(new SmartAttributeRecord { Id = idValue, Name = nvme.Groups["name"].Value.Trim(), NormalizedValue = (long)rawValue, RawValue = (long)rawValue, Threshold = 0, RawString = rawText, Source = "CrystalDiskInfo", SemanticsValidated = false });
+        }
+
+        private static string FirstField(string body, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                var value = Field(body, name);
+                if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+            return string.Empty;
         }
 
         private static Block MatchDrive(IEnumerable<Block> blocks, DriveInfoRecord drive)
@@ -161,7 +218,7 @@ namespace A2ZSysIns
                 if (serialMatches.Count == 1) return serialMatches[0];
                 if (serialMatches.Count > 1) return null;
             }
-            var modelMatches = list.Where(x => string.Equals(Normalize(x.Model), Normalize(drive.Model), StringComparison.OrdinalIgnoreCase)).ToList();
+            var modelMatches = list.Where(x => ModelMatches(x.Model, drive.Model)).ToList();
             if (modelMatches.Count == 1) return modelMatches[0];
             if (modelMatches.Count == 0 || drive.SizeBytes <= 0) return null;
             var sizeMatches = modelMatches.Where(x => x.SizeBytes.HasValue && Math.Abs(x.SizeBytes.Value - drive.SizeBytes) <= Math.Max(1024L * 1024L, drive.SizeBytes / 100)).ToList();
@@ -175,10 +232,11 @@ namespace A2ZSysIns
             drive.Transport = "CrystalDiskInfo";
             drive.StorageEvidence.Source = "CrystalDiskInfo /CopyExit";
             drive.StorageEvidence.Availability = "Measured";
-            drive.StorageEvidence.Quality = string.IsNullOrWhiteSpace(block.Serial) ? "Matched by model/capacity" : "Serial/model matched";
+            drive.StorageEvidence.SerialValidated = !string.IsNullOrWhiteSpace(block.Serial) && !string.IsNullOrWhiteSpace(drive.Serial) &&
+                string.Equals(block.Serial.Trim(), drive.Serial.Trim(), StringComparison.OrdinalIgnoreCase);
+            drive.StorageEvidence.Quality = drive.StorageEvidence.SerialValidated ? "Serial/model matched" : "Matched by model/capacity (serial not validated)";
             drive.StorageEvidence.DeviceType = "CrystalDiskInfo provider";
             drive.StorageEvidence.Transport = "CrystalDiskInfo";
-            drive.StorageEvidence.SerialValidated = !string.IsNullOrWhiteSpace(block.Serial) && string.Equals(block.Serial, drive.Serial, StringComparison.OrdinalIgnoreCase);
             drive.StorageEvidence.HasAtaSmart = block.Attributes.Count > 0;
             if (!string.IsNullOrWhiteSpace(block.Firmware)) drive.Firmware = block.Firmware;
             if (!string.IsNullOrWhiteSpace(block.Health)) drive.SmartStatus = "CrystalDiskInfo: " + block.Health;
@@ -207,6 +265,39 @@ namespace A2ZSysIns
                     drive.StorageEvidence.HasTemperature = true;
                 }
             }
+            // CrystalDiskInfo 9.x NVMe export uses standard SMART/Health log IDs.
+            // Preserve them as the same NvmeHealth structure smartctl would produce,
+            // so the existing interpretation layer stays authoritative.
+            long FieldValue(int id) => block.Attributes.Where(x => x.Id == id && x.RawValue.HasValue).Select(x => x.RawValue.Value).FirstOrDefault();
+            var isNvme = block.Attributes.Any(x => x.Id <= 0x0F);
+            if (isNvme)
+            {
+                var used = FieldValue(0x05);
+                drive.NvmeHealth = new NvmeHealthRecord
+                {
+                    CriticalWarning = FieldValue(0x01),
+                    AvailableSparePercent = FieldValue(0x03),
+                    AvailableSpareThresholdPercent = FieldValue(0x04),
+                    PercentageUsed = used >= 0 && used <= 100 ? used : (double?)null,
+                    MediaErrors = FieldValue(0x0E),
+                    ErrorLogEntries = FieldValue(0x0F)
+                };
+                drive.Attributes["NVMe_critical_warning"] = FieldValue(0x01);
+                drive.Attributes["NVMe_media_errors"] = FieldValue(0x0E);
+                var composite = FieldValue(0x02);
+                if (composite >= 200 && composite <= 500)
+                {
+                    // NVMe composite temperature is reported in Kelvin by the standard.
+                    var celsius = composite - 273.15;
+                    drive.TemperatureC = celsius;
+                    drive.NvmeHealth.TemperatureC = celsius;
+                    drive.StorageEvidence.HasTemperature = true;
+                    drive.StorageEvidence.UnavailableFields.Remove("Temperature");
+                }
+                drive.SmartDeviceType = "nvme";
+                drive.StorageEvidence.HasNvmeHealth = true;
+            }
+
             drive.StorageEvidence.UnavailableFields.Remove("SMART health data");
             if (block.Attributes.Count == 0) drive.StorageEvidence.UnavailableFields.Add("SMART attributes");
         }
@@ -237,6 +328,16 @@ namespace A2ZSysIns
         }
 
         private static string Normalize(string value) => (value ?? string.Empty).Trim().Replace("  ", " ");
+
+        private static bool ModelMatches(string cdiModel, string wmiModel)
+        {
+            var a = Normalize(cdiModel); var b = Normalize(wmiModel);
+            if (a.Length == 0 || b.Length == 0) return false;
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            // WMI often prefixes the interface ("NVMe <model>") while CDI reports
+            // only the device model. Accept a suffix match only when unambiguous.
+            return b.EndsWith(a, StringComparison.OrdinalIgnoreCase) || a.EndsWith(b, StringComparison.OrdinalIgnoreCase);
+        }
 
         private static void CopyDirectory(string source, string destination)
         {

@@ -98,7 +98,7 @@ namespace A2ZSysIns
             if (!File.Exists(exe)) return null;
             try
             {
-                var p = new Process { StartInfo = new ProcessStartInfo(exe, "-a -j \"" + deviceId + "\"") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true } };
+                var p = new Process { StartInfo = new ProcessStartInfo(exe, "-a -j " + ProcessExecutionService.Quote(deviceId)) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true } };
                 p.Start();
                 var output = p.StandardOutput.ReadToEnd();
                 p.WaitForExit(20000);

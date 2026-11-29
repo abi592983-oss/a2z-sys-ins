@@ -7,5 +7,6 @@ packages/
 dist/
 artifacts/
 output/
+**/TestResults/
 src/A2ZSysIns/tools/*.exe
 src/A2ZSysIns/LibreHardwareMonitorLib.dll

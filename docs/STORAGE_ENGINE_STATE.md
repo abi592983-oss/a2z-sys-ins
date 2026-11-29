@@ -1,8 +1,8 @@
 # A2Z System Inspector — Storage Engine State
 
-Last updated: 2026-09-14
-Phase: Pass 10 — Real-machine calibration and storage acquisition recovery
-Status: Physical-machine testing has begun; the first HP desktop exposed a real packaging/acquisition gap. Recovery is now implemented and the corrected artifact is awaiting a repeat run.
+Last updated: 2026-11-29
+Phase: Pass 13 — Synthetic lab and real-machine validation (Pass 10 calibration still open)
+Status: The packaging/acquisition gap (DEV-010) was corrected and the CrystalDiskInfo fallback is implemented. Real machines have since produced reports showing `/dev/sda` SMART fallback, pending-sector findings and customer-health output. Final Pass 10 calibration is still open because the corrected package has not been rerun on the original HP machine with preserved ground truth.
 
 ## Scope
 
@@ -26,7 +26,7 @@ The existing non-storage sensor collection remains unchanged unless a later depe
 
 ## Pass 8 validation
 
-The synthetic validation project contains 12 passing tests covering ATA semantics, unknown attributes, endurance separation, NVMe health, unavailable/partial evidence, focused-drive identity/classification, cross-category isolation, resource/battery behavior and graph-data integrity. Windows CI was corrected to build and execute the x64 test output and the validated changes were merged in PR #4 with merge commit `d624a3b64d7528c3c8f46e2e6bc12768539cb862`.
+The synthetic validation project initially contained 12 passing tests covering ATA semantics, unknown attributes, endurance separation, NVMe health, unavailable/partial evidence, focused-drive identity/classification, cross-category isolation, resource/battery behavior and graph-data integrity. The current suite has 39 tests; see the latest CI test run for the authoritative count. Windows CI was corrected to build and execute the x64 test output and the validated changes were merged in PR #4 with merge commit `d624a3b64d7528c3c8f46e2e6bc12768539cb862`.
 
 ## Pass 9 documentation
 

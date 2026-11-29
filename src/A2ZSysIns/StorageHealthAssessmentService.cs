@@ -38,8 +38,10 @@ namespace A2ZSysIns
         {
             if (drive == null) return new Result { Condition = "UNKNOWN", ConditionConfidence = "Low", Endurance = "UNAVAILABLE", EnduranceConfidence = "Low", Reason = "No drive record." };
             var hasHealthEvidence = drive.SmartPassed.HasValue || drive.SmartAttributes.Count > 0 || drive.NvmeHealth != null || drive.StorageEvidence.HasScsiHealth;
-            var critical = drive.SmartPassed == false || (drive.NvmeHealth != null && (drive.NvmeHealth.CriticalWarning ?? 0) != 0) || ValidRaw(drive, 197) > 0 || ValidRaw(drive, 198) > 0;
-            var errors = ValidRaw(drive, 5) > 0 || ValidRaw(drive, 199) > 0 || (drive.NvmeHealth != null && (drive.NvmeHealth.MediaErrors ?? 0) > 0);
+            var nvmeCritical = (drive.NvmeHealth != null && (drive.NvmeHealth.CriticalWarning ?? 0) != 0) || Attribute(drive, "NVMe_critical_warning") != 0;
+            var nvmeMedia = (drive.NvmeHealth != null && (drive.NvmeHealth.MediaErrors ?? 0) > 0) || Attribute(drive, "NVMe_media_errors") > 0;
+            var critical = drive.SmartPassed == false || nvmeCritical || ValidRaw(drive, 197) > 0 || ValidRaw(drive, 198) > 0;
+            var errors = ValidRaw(drive, 5) > 0 || ValidRaw(drive, 199) > 0 || nvmeMedia;
             string condition, confidence;
             if (!hasHealthEvidence) { condition = "UNKNOWN"; confidence = "Low"; }
             else if (critical) { condition = "CRITICAL"; confidence = drive.SmartPassed == false || drive.NvmeHealth != null ? "High" : "Moderate"; }
@@ -53,6 +55,7 @@ namespace A2ZSysIns
         }
 
         private static long ValidRaw(DriveInfoRecord d, int id) => d.SmartAttributes.Where(x => x.SemanticsValidated && x.Id == id && x.RawValue.HasValue).Select(x => x.RawValue.Value).FirstOrDefault();
+        private static long Attribute(DriveInfoRecord d, string key) => d.Attributes != null && d.Attributes.TryGetValue(key, out var value) ? value : 0;
         private static string Safe(string value) => string.IsNullOrWhiteSpace(value) ? "Unknown drive" : value.Trim();
     }
 }

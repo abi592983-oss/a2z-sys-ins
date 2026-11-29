@@ -12,7 +12,10 @@ namespace A2ZSysIns
     {
         public static bool IsValidatedAttribute(DriveInfoRecord drive, int id, params string[] acceptedNames)
         {
-            if (drive == null || string.IsNullOrWhiteSpace(drive.RawEvidence)) return false;
+            if (drive == null) return false;
+            if (drive.SmartAttributes != null && drive.SmartAttributes.Any(x => x != null && x.SemanticsValidated && x.Id == id &&
+                acceptedNames.Any(n => string.Equals(n, (x.Name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)))) return true;
+            if (string.IsNullOrWhiteSpace(drive.RawEvidence)) return false;
             try
             {
                 var root = JObject.Parse(drive.RawEvidence);
@@ -38,28 +41,26 @@ namespace A2ZSysIns
         public static bool ReallocatedSectors(DriveInfoRecord drive) => IsValidatedAttribute(drive, 5, "Reallocated_Sector_Ct", "Reallocated Sectors Count", "Reallocated_Sector_Count");
         public static bool InterfaceCrcErrors(DriveInfoRecord drive) => IsValidatedAttribute(drive, 199, "UDMA_CRC_Error_Count", "UltraDMA CRC Error Count", "UDMA_CRC_Error");
 
-        public static bool HasCritical(DriveInfoRecord drive)
-        {
-            return drive != null && (drive.SmartPassed == false
-                || Value(drive, "NVMe_critical_warning") != 0
-                || (PendingSectors(drive) && Raw(drive, 197) > 0)
-                || (UncorrectableSectors(drive) && Raw(drive, 198) > 0));
-        }
-
-        public static bool HasMediaErrors(DriveInfoRecord drive)
-        {
-            return drive != null && ((ReallocatedSectors(drive) && Raw(drive, 5) > 0)
-                || Value(drive, "NVMe_media_errors") > 0);
-        }
-
-        public static bool HasInterfaceErrors(DriveInfoRecord drive) => drive != null && InterfaceCrcErrors(drive) && Raw(drive, 199) > 0;
-
+        // One canonical condition decision for acquisition, interpretation, scoring and
+        // reporting. It uses only semantics-validated fields and covers ATA, NVMe and
+        // SCSI evidence; raw attribute IDs are never scored on their own.
         public static string Assessment(DriveInfoRecord drive)
         {
-            if (HasCritical(drive)) return "Critical indicators";
-            if (HasMediaErrors(drive) || HasInterfaceErrors(drive)) return "Attention: errors reported";
-            return drive != null && (drive.SmartPassed.HasValue || drive.Attributes.Count > 0) ? "No flagged indicators in available data" : "Not assessed";
+            var condition = StorageHealthAssessmentService.Assess(drive).Condition;
+            if (condition == "CRITICAL") return "Critical indicators";
+            if (condition == "ATTENTION") return "Attention: errors reported";
+            if (condition == "UNKNOWN") return "Not assessed";
+            return "No flagged indicators in available data";
         }
+
+        public static bool HasCritical(DriveInfoRecord drive) => Assessment(drive) == "Critical indicators";
+        public static bool HasMediaErrors(DriveInfoRecord drive) => drive != null &&
+            (ValidRaw(drive, 5) > 0 || Value(drive, "NVMe_media_errors") > 0 || (drive.NvmeHealth != null && (drive.NvmeHealth.MediaErrors ?? 0) > 0));
+        public static bool HasInterfaceErrors(DriveInfoRecord drive) => drive != null && ValidRaw(drive, 199) > 0;
+
+        private static long ValidRaw(DriveInfoRecord drive, int id) => drive.SmartAttributes
+            .Where(x => x.SemanticsValidated && x.Id == id && x.RawValue.HasValue)
+            .Select(x => x.RawValue.Value).FirstOrDefault();
 
         public static string CriticalExplanation(DriveInfoRecord drive)
         {

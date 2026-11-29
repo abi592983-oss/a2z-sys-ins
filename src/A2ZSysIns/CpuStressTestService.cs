@@ -44,9 +44,21 @@ namespace A2ZSysIns
                     }
                     var baselineClock = Median(baselineClocks); var baselineTemperature = Median(baselineTemperatures);
                     var clockRangeRatio = (baselineClocks.Max() - baselineClocks.Min()) / Math.Max(1.0, baselineClock);
-                    if (clockRangeRatio > 0.50) { result.Status = "Refused"; result.StopReason = "Cannot safely run: CPU clock telemetry was unstable during preflight (range=" + (clockRangeRatio * 100).ToString("0") + "%)."; return Finish(report, result, timer); }
+                    var unstablePreflightClock = clockRangeRatio > 0.50;
+                    if (unstablePreflightClock)
+                    {
+                        // Idle E/P-core and clock-gated machines legitimately vary. The
+                        // preflight baseline is not used for throttling conclusions; the
+                        // stress-established baseline and sustained-sample rules are.
+                        var detail = "Preflight CPU clock telemetry varied by " + (clockRangeRatio * 100).ToString("0") +
+                            "%; the preflight clock baseline is not used for throttling conclusions.";
+                        EvidenceEngine.Log(report, "CPU stress preflight clock variation", detail);
+                        report.Limitations.Add(detail);
+                    }
                     if (baselineTemperature >= MaximumPreflightTemperatureC) { result.Status = "Refused"; result.StopReason = "Cannot safely run: preflight CPU temperature is " + baselineTemperature.ToString("0.0") + " °C."; return Finish(report, result, timer); }
-                    result.BaselineTemperatureC = baselineTemperature; result.MaximumTemperatureC = baselineTemperature; result.BaselineClockMHz = baselineClock; result.MinimumObservedClockMHz = baselineClock; result.MaximumObservedClockMHz = baselineClock;
+                    result.BaselineTemperatureC = baselineTemperature; result.MaximumTemperatureC = baselineTemperature;
+                    result.BaselineClockMHz = unstablePreflightClock ? (double?)null : baselineClock;
+                    result.MinimumObservedClockMHz = baselineClock; result.MaximumObservedClockMHz = baselineClock;
 
                     var stages = new[] { Tuple.Create(40, 15), Tuple.Create(70, 15), Tuple.Create(100, 30) }; var stressTimer = Stopwatch.StartNew();
                     var stressBaselineClocks = new List<double>(); var stressBaselineEstablished = false;

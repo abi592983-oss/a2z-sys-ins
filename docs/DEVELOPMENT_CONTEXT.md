@@ -133,7 +133,7 @@ The user-facing individual-storage workflow was subsequently **removed**.
 
 ### Pass 8 — Automated/synthetic validation
 
-Added synthetic validation fixtures and CI coverage. The x64 Windows build/test path was corrected. The validation suite reached 27 passing tests after the obsolete stale-telemetry test was removed.
+Added synthetic validation fixtures and CI coverage. The x64 Windows build/test path was corrected. The validation suite reached 27 passing tests at that time after the obsolete stale-telemetry test was removed; the current suite has 39 tests.
 
 **Why:** Regression coverage was required before relying on physical-machine testing.
 
@@ -155,7 +155,7 @@ Safety design includes required CPU temperature/clock/load telemetry, preflight 
 
 Added the customer-facing health model and report layer. Customer components are Storage, Temperature, RAM/resource state, Windows integrity, Windows stability, Devices, Battery, and Storage space. Overall status can be `GOOD`, `ATTENTION`, `CRITICAL`, or `INCOMPLETE`; numeric overall scoring remains withheld.
 
-Storage condition is explicitly separated from endurance. Missing storage health evidence is represented as unknown rather than silently becoming healthy or zero. Validated SSD life-remaining semantics were corrected so a value such as 36% remaining remains 36% remaining and derives 64% endurance used.
+Storage condition is explicitly separated from endurance. Missing storage health evidence is represented as unknown rather than silently becoming healthy or zero. Validated SSD life-remaining semantics were corrected so the normalized value is authoritative: the real E7 row has raw counter 36 and normalized life 64, which must report 64% remaining and derive 36% endurance used (DEV-014).
 
 Added non-repairing Windows integrity evidence using SFC `/verifyonly`, DISM `/Online /Cleanup-Image /CheckHealth`, and an online CHKDSK scan of the system volume. The dark report preview was changed to present the customer health summary first while retaining technician evidence.
 
@@ -167,7 +167,7 @@ Added non-repairing Windows integrity evidence using SFC `/verifyonly`, DISM `/O
 
 Added a deterministic randomized synthetic inspection environment covering 12 scenario families: healthy-desktop, aging-ssd, failing-hdd, healthy-nvme, thermal-problem, high-memory-use, windows-integrity-problem, missing-evidence, conflicting-providers, sparse-machine, provider-fallback, and mixed-faults.
 
-The lab feeds synthetic evidence through the same normalization, interpretation, assessment, scoring, advanced-assessment, summary and customer-health chain used by the application. The historical `HS-SSD-WAVE(S) 256G` representation is included as a regression invariant: validated life 36% remaining must normalize to 36% remaining / 64% endurance used.
+The lab feeds synthetic evidence through the same normalization, interpretation, assessment, scoring, advanced-assessment, summary and customer-health chain used by the application. The historical `HS-SSD-WAVE(S) 256G` representation is included as a regression invariant: raw counter 36 with normalized life 64 must report 64% remaining / 36% endurance used.
 
 **Why:** The project needed a repeatable horizontal environment for exercising cross-category logic and regression invariants without requiring physical hardware for every test.
 

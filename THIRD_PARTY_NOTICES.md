@@ -17,7 +17,7 @@ The portable Windows artifact also includes the CrystalDiskInfo Standard portabl
 - Invocation: `/CopyExit` to generate `DiskInfo.txt` without interactive use
 - Use in A2Z: evidence acquisition only. A2Z performs identity matching, evidence preservation, interpretation and reporting; CrystalDiskInfo's UI/health presentation is not embedded as A2Z scoring logic.
 
-LibreHardwareMonitorLib 0.9.6 and Newtonsoft.Json are also distributed in the application package. Their licence files and project metadata are available through their NuGet packages and upstream projects.
+The application also distributes these NuGet dependencies: LibreHardwareMonitorLib 0.9.6 (MPL 2.0), Newtonsoft.Json 13.0.3 (MIT) and PDFsharp-WPF 6.2.4 (MIT). Their licence texts are copied into the `licenses` folder of the packaged artifact and are available through the corresponding NuGet packages and upstream projects.
 
 The portable package also carries the official PawnIO 2.2.0 installer at `tools/pawnio/2.2.0/PawnIO_setup.exe`. PawnIO provides the privileged hardware-access path used by current LibreHardwareMonitor releases. Inspector does not silently downgrade to older vulnerable low-level drivers when this path is unavailable; failure is recorded and safer/documented fallbacks should be used instead.
 

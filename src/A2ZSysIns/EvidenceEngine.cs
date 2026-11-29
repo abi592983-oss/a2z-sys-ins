@@ -76,7 +76,7 @@ namespace A2ZSysIns
         {
             using (var identity = WindowsIdentity.GetCurrent())
                 r.IsAdministrator = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-            Log(r, "Session started", "App 2.2; rules " + r.RuleSetVersion + "; administrator=" + r.IsAdministrator);
+            Log(r, "Session started", "Schema " + r.SchemaVersion + "; rules " + r.RuleSetVersion + "; administrator=" + r.IsAdministrator);
             if (!r.IsAdministrator) r.Limitations.Add("Not elevated: some hardware readings may be unavailable. Security protections are not disabled.");
         }
 
@@ -151,7 +151,7 @@ namespace A2ZSysIns
                 {
                     try
                     {
-                        var raw = Run(r, exe, "-a -j" + type + " \"" + candidate + "\"");
+                        var raw = Run(r, exe, "-a -j" + type + " " + ProcessExecutionService.Quote(candidate));
                         var parsed = JObject.Parse(raw);
                         var useful = parsed.SelectToken("smart_status.passed") != null
                             || parsed.SelectToken("ata_smart_attributes.table") != null
@@ -243,15 +243,7 @@ namespace A2ZSysIns
             }
             catch (Exception ex) { Record(r, d.DeviceId + " SMART", "Windows ATA SMART fallback", "Unavailable", ex.Message); }
         }
-        public static string DriveAssessment(DriveInfoRecord d)
-        {
-            long A(string key) => d.Attributes.TryGetValue(key, out var n) ? n : 0;
-            if (d.SmartPassed == false || A("NVMe_critical_warning") != 0 || A("ATA_197") > 0 || A("ATA_198") > 0)
-                return "Critical indicators";
-            if (A("ATA_5") > 0 || A("NVMe_media_errors") > 0 || A("ATA_199") > 0)
-                return "Attention: errors reported";
-            return d.SmartPassed.HasValue || d.Attributes.Count > 0 ? "No flagged indicators in available data" : "Not assessed";
-        }
+        public static string DriveAssessment(DriveInfoRecord d) => SmartInterpretation.Assessment(d);
         [StructLayout(LayoutKind.Sequential)]
         private struct MemoryStatus
         {
@@ -304,7 +296,8 @@ namespace A2ZSysIns
                 try
                 {
                     var row = Wmi(r, @"root\cimv2", "SELECT TotalVisibleMemorySize,FreePhysicalMemory FROM Win32_OperatingSystem").Single();
-                    var total = Convert.ToDouble(row["TotalVisibleMemorySize"]); var free = Convert.ToDouble(row["FreePhysicalMemory"]);
+                    var total = Convert.ToDouble(row["TotalVisibleMemorySize"], CultureInfo.InvariantCulture);
+                    var free = Convert.ToDouble(row["FreePhysicalMemory"], CultureInfo.InvariantCulture);
                     if (total <= 0) throw new InvalidOperationException("Invalid memory total.");
                     r.MemoryUsedPercent = (total - free) * 100 / total;
                     Record(r, "RAM usage", "WMI fallback", "Measured", r.MemoryUsedPercent + "% used");
@@ -333,7 +326,7 @@ namespace A2ZSysIns
             try
             {
                 Run(r, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "powercfg.exe"),
-                    "/batteryreport /xml /output \"" + output + "\"");
+                    "/batteryreport /xml /output " + ProcessExecutionService.Quote(output));
                 var xml = XDocument.Load(output);
                 double Capacity(string name)
                 {

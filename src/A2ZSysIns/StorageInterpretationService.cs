@@ -126,29 +126,7 @@ namespace A2ZSysIns
 
         private static void SetAssessment(DriveInfoRecord drive)
         {
-            if (drive.SmartPassed == false || NvmeCritical(drive) || ValidRaw(drive, 198) > 0 || ValidRaw(drive, 197) > 0)
-            {
-                drive.Assessment = "Critical indicators";
-                return;
-            }
-            if (ValidRaw(drive, 5) > 0 || (drive.NvmeHealth != null && (drive.NvmeHealth.MediaErrors ?? 0) > 0) || ValidRaw(drive, 199) > 0)
-            {
-                drive.Assessment = "Attention: errors reported";
-                return;
-            }
-            if (drive.SmartPassed.HasValue || drive.SmartAttributes.Count > 0 || drive.NvmeHealth != null || drive.StorageEvidence.HasScsiHealth)
-            {
-                drive.Assessment = "No flagged indicators in available data";
-                return;
-            }
-            drive.Assessment = "Not assessed";
-        }
-
-        private static bool NvmeCritical(DriveInfoRecord d) => d.NvmeHealth != null && (d.NvmeHealth.CriticalWarning ?? 0) != 0;
-
-        private static long ValidRaw(DriveInfoRecord d, int id)
-        {
-            return d.SmartAttributes.Where(x => x.SemanticsValidated && x.Id == id && x.RawValue.HasValue).Select(x => x.RawValue.Value).FirstOrDefault();
+            drive.Assessment = SmartInterpretation.Assessment(drive);
         }
 
         private static void InterpretLifeAttribute(DriveInfoRecord drive, SmartAttributeRecord attr)

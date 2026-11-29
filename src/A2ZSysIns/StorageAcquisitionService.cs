@@ -132,7 +132,7 @@ namespace A2ZSysIns
                 try
                 {
                     var typeArg = string.IsNullOrWhiteSpace(candidate.Item2) ? "" : " -d " + candidate.Item2;
-                    var raw = EvidenceEngine.Run(report, exe, "-a -j" + typeArg + " \"" + candidate.Item1 + "\"");
+                    var raw = EvidenceEngine.Run(report, exe, "-a -j" + typeArg + " " + ProcessExecutionService.Quote(candidate.Item1));
                     var json = JObject.Parse(raw);
                     if (!HasUsefulEvidence(json)) throw new InvalidOperationException("No usable SMART/health fields returned.");
 

@@ -42,10 +42,9 @@ namespace A2ZSysIns
                     : "No validated remaining-life value was available.";
                 Add(r, "Storage — " + Safe(d.Model), StorageStatus(d), HumanDriveReason(d) + " " + life);
 
-                long A(string key) => d.Attributes.TryGetValue(key, out var n) ? n : 0;
-                var critical = d.SmartPassed == false || A("NVMe_critical_warning") != 0 || A("ATA_197") > 0 || A("ATA_198") > 0;
-                var mediaErrors = A("ATA_5") > 0 || A("NVMe_media_errors") > 0;
-                var interfaceErrors = A("ATA_199") > 0;
+                var critical = SmartInterpretation.HasCritical(d);
+                var mediaErrors = SmartInterpretation.HasMediaErrors(d);
+                var interfaceErrors = SmartInterpretation.HasInterfaceErrors(d);
 
                 if (critical)
                 {
@@ -354,22 +353,9 @@ namespace A2ZSysIns
             return "No failure indicator was flagged in the SMART/device fields this Inspector knows how to interpret. This does not guarantee future reliability.";
         }
 
-        private static string CriticalDriveExplanation(DriveInfoRecord d)
-        {
-            var evidence = new List<string>();
-            long A(string key) => d.Attributes.TryGetValue(key, out var n) ? n : 0;
-            if (d.SmartPassed == false) evidence.Add("the device SMART threshold check reports failure");
-            if (A("ATA_197") > 0) evidence.Add("pending sectors=" + A("ATA_197"));
-            if (A("ATA_198") > 0) evidence.Add("uncorrectable sectors=" + A("ATA_198"));
-            if (A("NVMe_critical_warning") != 0) evidence.Add("NVMe critical_warning=" + A("NVMe_critical_warning"));
-            return "High-risk storage evidence was detected: " + string.Join(", ", evidence) + ". These indicators deserve immediate data-protection action.";
-        }
+        private static string CriticalDriveExplanation(DriveInfoRecord d) => SmartInterpretation.CriticalExplanation(d);
 
-        private static string DriveEvidence(DriveInfoRecord d)
-        {
-            long A(string key) => d.Attributes.TryGetValue(key, out var n) ? n : 0;
-            return "SMART threshold=" + d.SmartStatus + "; reallocated=" + A("ATA_5") + "; pending=" + A("ATA_197") + "; uncorrectable=" + A("ATA_198") + "; interfaceCRC=" + A("ATA_199") + "; NVMe critical warning=" + A("NVMe_critical_warning") + "; NVMe media errors=" + A("NVMe_media_errors");
-        }
+        private static string DriveEvidence(DriveInfoRecord d) => SmartInterpretation.EvidenceSummary(d);
 
         internal static bool IsCpuTemperature(SensorRecord s)
         {

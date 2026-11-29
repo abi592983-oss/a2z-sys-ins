@@ -56,7 +56,8 @@ namespace A2ZSysIns.Tests
                 AverageCoreClockMHz = 2600,
                 TelemetryPollIntervalMilliseconds = 50
             };
-            Assert.AreEqual(sample.CapturedAt, sample.CapturedAt);
+            Assert.AreEqual(DateTimeKind.Utc, sample.CapturedAt.Kind);
+            Assert.IsTrue(sample.ElapsedMilliseconds > 0);
             Assert.IsTrue(sample.ObservedCpuLoadPercent.HasValue);
             Assert.IsTrue(sample.MemoryUsedPercent.HasValue);
             Assert.IsTrue(sample.GpuLoadPercent.HasValue);
@@ -66,12 +67,12 @@ namespace A2ZSysIns.Tests
         [TestMethod]
         public void MissingGpuDoesNotCreateSyntheticGpuHistory()
         {
-            var samples = new List<CpuStressSample>
-            {
-                new CpuStressSample { ElapsedMilliseconds = 0, TemperatureC = 50, ObservedCpuLoadPercent = 10 },
-                new CpuStressSample { ElapsedMilliseconds = 50, TemperatureC = 51, ObservedCpuLoadPercent = 30 }
-            };
-            foreach (var sample in samples) Assert.IsFalse(sample.GpuLoadPercent.HasValue);
+            var sampler = new AdaptiveTelemetrySampler();
+            var metrics = new CpuSafetyMetrics { TemperatureC = 50, CpuLoadPercent = 80, AverageCoreClockMHz = 2500 };
+            Assert.IsNull(metrics.GpuLoadPercent);
+            sampler.Observe(metrics, DateTime.UtcNow, true);
+            Assert.IsNull(metrics.GpuLoadPercent, "Optional GPU telemetry must not be fabricated.");
+            Assert.AreEqual(50, sampler.RecommendedPollMilliseconds(true), "CPU safety polling must not depend on GPU telemetry.");
         }
 
         [TestMethod]

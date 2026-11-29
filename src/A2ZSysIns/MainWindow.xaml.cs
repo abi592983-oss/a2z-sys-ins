@@ -37,7 +37,7 @@ namespace A2ZSysIns
                 PortableSessionLog.SetDeviceIdentity(_report.System.ContainsKey("Manufacturer") ? _report.System["Manufacturer"] : null, _report.System.ContainsKey("Model") ? _report.System["Model"] : null, _report.System.ContainsKey("Serial number") ? _report.System["Serial number"] : null);
                 EvidenceEngine.Log(_report, "Portable diagnostic location", PortableSessionLog.PathName);
                 await Stage("Resource usage", () => EvidenceEngine.Resources(_report));
-                await Stage("Storage", () => { StorageAcquisitionService.Collect(_report); foreach (var drive in _report.Drives.Where(x => x.SmartAttributes.Count == 0 && x.NvmeHealth == null && x.SmartDataSource != "smartctl JSON")) CrystalDiskInfoFallbackService.TryCollect(_report, drive); });
+                await Stage("Storage", () => { StorageAcquisitionService.Collect(_report); foreach (var drive in _report.Drives.Where(x => !x.SmartAttributes.Any(a => a.SemanticsValidated) && x.NvmeHealth == null && x.SmartDataSource != "smartctl JSON")) CrystalDiskInfoFallbackService.TryCollect(_report, drive); });
                 await Stage("Windows events", () => EvidenceEngine.Events(_report));
                 await Stage("Advanced diagnostics", () => AdvancedDiagnostics.Collect(_report));
                 await Stage("Sensors", CollectSensorsWithPawnIoFallback);
@@ -91,13 +91,23 @@ namespace A2ZSysIns
         }
 
         private void ViewReport_Click(object sender, RoutedEventArgs e) { if (Ready()) { ReportViewer.Document = DarkReportPreviewService.Build(_report); RenderStressGraphs(); Tabs.SelectedIndex = 2; } }
-        private void ExportJson_Click(object sender, RoutedEventArgs e) { if (Ready()) ReportService.SaveJson(_report, this); }
-        private void ExportText_Click(object sender, RoutedEventArgs e) { if (Ready()) ReportService.SaveText(_report, this); }
-        private void ExportLog_Click(object sender, RoutedEventArgs e) { if (Ready()) ReportService.SaveDiagnosticLog(_report, this); }
+        private void Print_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Ready() || ReportViewer.Document == null) return;
+            try { ReportService.Print(ReportViewer.Document, this); }
+            catch (Exception ex) { EvidenceEngine.Log(_report, "Print failed", ex.ToString()); MessageBox.Show(this, "The report could not be printed.\n\n" + ex.GetBaseException().Message, "A2Z System Inspector", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+        private bool ConfirmSensitiveExport()
+        {
+            return MessageBox.Show(this, "The exported report may contain device serial numbers, PNP identifiers, raw SMART data and Windows event details. Review it before sharing with anyone outside your organisation. Continue?", "Review before sharing", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
+        private void ExportJson_Click(object sender, RoutedEventArgs e) { if (Ready() && ConfirmSensitiveExport()) ReportService.SaveJson(_report, this); }
+        private void ExportText_Click(object sender, RoutedEventArgs e) { if (Ready() && ConfirmSensitiveExport()) ReportService.SaveText(_report, this); }
+        private void ExportLog_Click(object sender, RoutedEventArgs e) { if (Ready() && ConfirmSensitiveExport()) ReportService.SaveDiagnosticLog(_report, this); }
 
         private async void SavePdf_Click(object sender, RoutedEventArgs e)
         {
-            if (!Ready()) return; SavePdfButton.IsEnabled = false; var old = StatusText.Text;
+            if (!Ready() || !ConfirmSensitiveExport()) return; SavePdfButton.IsEnabled = false; var old = StatusText.Text;
             try { StatusText.Text = "Generating PDF..."; var path = await PdfReportService.SavePdfAsync(_report, this); if (!string.IsNullOrWhiteSpace(path)) { StatusText.Text = "PDF saved: " + path; MessageBox.Show(this, "PDF saved successfully.\n\n" + path, "A2Z System Inspector", MessageBoxButton.OK, MessageBoxImage.Information); } else StatusText.Text = old; }
             catch (Exception ex) { EvidenceEngine.Log(_report, "PDF export failed", ex.ToString()); StatusText.Text = "PDF export failed"; MessageBox.Show(this, "The PDF could not be generated. The report data is still safe and the application will remain usable.\n\n" + ex.GetBaseException().Message, "A2Z System Inspector", MessageBoxButton.OK, MessageBoxImage.Error); }
             finally { SavePdfButton.IsEnabled = true; }
@@ -106,7 +116,7 @@ namespace A2ZSysIns
         private async void Stress_Click(object sender, RoutedEventArgs e)
         {
             if (!Ready() || _stressCancellation != null) return;
-            var answer = MessageBox.Show(this, "This optional test deliberately loads every logical CPU for up to 60 seconds. It ramps through 40%, 70% and 100% target load and stops at 90 °C or if CPU temperature monitoring is lost.\n\nTelemetry is sampled at up to 20 times per second and sensor update cadence is learned separately. Do not run it on a visibly damaged, unstable or poorly cooled computer. Continue?", "CPU stress-test safety confirmation", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var answer = MessageBox.Show(this, "This optional test deliberately loads every logical CPU for up to 60 seconds. It ramps through 40%, 70% and 100% target load and stops at 87 °C (or the 90 °C hard limit) or if CPU temperature monitoring is lost.\n\nTelemetry is sampled at up to 20 times per second and sensor update cadence is learned separately. Do not run it on a visibly damaged, unstable or poorly cooled computer. Continue?", "CPU stress-test safety confirmation", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.Yes) return;
             _stressCancellation = new CancellationTokenSource(); _lastGraphRenderMs = -1000; RunStressButton.IsEnabled = false; CancelStressButton.IsEnabled = true; StartButton.IsEnabled = false; Tabs.SelectedIndex = 2;
             try
@@ -135,7 +145,22 @@ namespace A2ZSysIns
         private void CancelInspection_Click(object sender, RoutedEventArgs e) { if (_inspectionCancellation == null) return; EvidenceEngine.Log(_report, "Inspection cancellation requested", "Technician pressed Cancel inspection."); AppendConsole("USER", "Cancellation requested"); CancelInspectionButton.IsEnabled = false; ProgressText.Text = "Cancellation requested — finishing current cancellation/cleanup..."; _inspectionCancellation.Cancel(); }
         private void Dashboard_Click(object sender, RoutedEventArgs e) { Tabs.SelectedIndex = 0; }
         private void InspectionNav_Click(object sender, RoutedEventArgs e) { Tabs.SelectedIndex = 1; }
-        private void New_Click(object sender, RoutedEventArgs e) { if (_stressCancellation != null) return; _report = null; ResultsList.ItemsSource = null; ReportViewer.Document = null; StressUtilizationGraph.Children.Clear(); StressThermalGraph.Children.Clear(); Progress.Value = 0; ProgressText.Text = "Ready"; Tabs.SelectedIndex = 0; StatusText.Text = "Ready"; }
+        private void About_Click(object sender, RoutedEventArgs e)
+        {
+            var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            MessageBox.Show(this, "A2Z System Inspector\nVersion " + version + "\nRules: " + (_report == null ? "2.5-customer-health" : _report.RuleSetVersion) +
+                "\n\nWindows 7 SP1 / 10 / 11 (x64, .NET Framework 4.8).\nOffline, evidence-based inspection with printable reporting.",
+                "About A2Z System Inspector", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        private bool _graphsVisible;
+        private void ToggleGraphs_Click(object sender, RoutedEventArgs e)
+        {
+            _graphsVisible = !_graphsVisible;
+            GraphRow.Height = _graphsVisible ? new GridLength(220) : new GridLength(0);
+            GraphToggleButton.Content = _graphsVisible ? "HIDE GRAPHS" : "SHOW GRAPHS";
+            if (_graphsVisible) RenderStressGraphs();
+        }
+        private void New_Click(object sender, RoutedEventArgs e) { if (_stressCancellation != null || _inspectionCancellation != null) return; _report = null; ResultsList.ItemsSource = null; ReportViewer.Document = null; StressUtilizationGraph.Children.Clear(); StressThermalGraph.Children.Clear(); Progress.Value = 0; ProgressText.Text = "Ready"; Tabs.SelectedIndex = 0; StatusText.Text = "Ready"; }
         private bool Ready() { if (_report != null) return true; MessageBox.Show(this, "Complete an inspection first."); return false; }
     }
 }

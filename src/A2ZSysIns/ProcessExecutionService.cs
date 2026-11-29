@@ -34,6 +34,16 @@ namespace A2ZSysIns
 
     internal static class ProcessExecutionService
     {
+        // Device paths and output paths come from WMI or external tool JSON. Reject
+        // embedded quotes/newlines instead of letting them alter the command line.
+        public static string Quote(string value)
+        {
+            if (value == null) return "\"\"";
+            if (value.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0)
+                throw new ArgumentException("Argument contains characters that cannot be safely quoted.", "value");
+            return "\"" + value + "\"";
+        }
+
         public static async Task<ProcessExecutionResult> RunAsync(ProcessExecutionRequest request, CancellationToken cancellation)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.FileName)) throw new ArgumentException("A process executable is required.", "request");

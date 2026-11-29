@@ -162,7 +162,10 @@ namespace A2ZSysIns
             return result;
         }
 
-        private static HashSet<string> FindPawnIoOemInf()
+        // Shared by install, cleanup and post-reboot verification. A mere mention of
+        // "PawnIO" is not enough: require an additional publisher/device marker so an
+        // unrelated driver that happens to reference the name is never deleted.
+        internal static HashSet<string> FindPawnIoOemInf()
         {
             var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
@@ -173,7 +176,11 @@ namespace A2ZSysIns
                     try
                     {
                         var text = File.ReadAllText(path);
-                        if (text.IndexOf("PawnIO", StringComparison.OrdinalIgnoreCase) >= 0) result.Add(Path.GetFileName(path));
+                        if (text.IndexOf("PawnIO", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        var attributed = text.IndexOf("namazso", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                         text.IndexOf("PawnIO.sys", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                         text.IndexOf(@"Root\PawnIO", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (attributed) result.Add(Path.GetFileName(path));
                     }
                     catch { }
                 }

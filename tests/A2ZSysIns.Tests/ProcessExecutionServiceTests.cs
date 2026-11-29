@@ -10,6 +10,14 @@ namespace A2ZSysIns.Tests
         private static string Cmd => Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
 
         [TestMethod]
+        public void QuoteRejectsArgumentsThatCouldAlterTheCommandLine()
+        {
+            Assert.AreEqual("\"C:\\Program Files\\tool.exe\"", ProcessExecutionService.Quote(@"C:\Program Files\tool.exe"));
+            Assert.ThrowsException<ArgumentException>(() => ProcessExecutionService.Quote("device\" /d sat"));
+            Assert.ThrowsException<ArgumentException>(() => ProcessExecutionService.Quote("line1\nline2"));
+        }
+
+        [TestMethod]
         public void CapturesStandardOutput_StandardError_AndExitCode()
         {
             var result = ProcessExecutionService.RunAsync(new ProcessExecutionRequest

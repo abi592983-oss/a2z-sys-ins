@@ -3,6 +3,7 @@ using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -167,14 +168,22 @@ namespace A2ZSysIns
 
             var temp = path + ".tmp";
             if (File.Exists(temp)) File.Delete(temp);
-            document.Save(temp);
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temp, path);
+            try
+            {
+                document.Save(temp);
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(temp, path);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+                document.Dispose();
+            }
         }
 
         private static string Safe(string value) => string.IsNullOrWhiteSpace(value) ? "N/A" : value.Trim();
-        private static string Number(double? value) => value.HasValue ? value.Value.ToString("0.0") + " C" : "N/A";
-        private static string Number(float? value, string unit) => value.HasValue ? value.Value.ToString("0.0") + " " + Safe(unit) : "N/A";
+        private static string Number(double? value) => value.HasValue ? value.Value.ToString("0.0", CultureInfo.InvariantCulture) + " C" : "N/A";
+        private static string Number(float? value, string unit) => value.HasValue ? value.Value.ToString("0.0", CultureInfo.InvariantCulture) + " " + Safe(unit) : "N/A";
 
         private sealed class PdfWriter
         {

@@ -14,7 +14,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Management" />
-    <Reference Include="System.ServiceProcess" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />

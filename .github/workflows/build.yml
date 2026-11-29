@@ -10,14 +10,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
-      - name: Restore
-        run: nuget restore A2ZSysIns.sln
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
+      - name: Restore
+        run: dotnet restore A2ZSysIns.sln
       - name: Build
         run: msbuild A2ZSysIns.sln /p:Configuration=Release /p:Platform=x64 /m
       - name: Run automated regression tests
-        run: dotnet test tests/A2ZSysIns.Tests/A2ZSysIns.Tests.csproj --configuration Release --no-restore --logger "trx;LogFileName=results.trx"
+        run: dotnet test tests/A2ZSysIns.Tests/A2ZSysIns.Tests.csproj --configuration Release -p:Platform=x64 --no-build --no-restore --logger "trx;LogFileName=results.trx"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -43,6 +43,8 @@ jobs:
           Invoke-WebRequest -Uri $binaryUrl -OutFile $installer
           $header = Get-Content -Path $installer -AsByteStream -TotalCount 2
           if ($header[0] -ne 0x4d -or $header[1] -ne 0x5a) { throw "Official smartmontools mirror did not return a Windows executable." }
+          $signature = Get-AuthenticodeSignature -FilePath $installer
+          if ($signature.Status -ne 'Valid') { throw "smartmontools installer signature verification failed: $($signature.Status)." }
           Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$smartRoot") -Wait
           $smartctl = Get-ChildItem -Path $smartRoot -Filter smartctl.exe -Recurse | Select-Object -First 1
           if ($null -eq $smartctl) { throw "smartctl.exe was not found after installing the official package." }
@@ -112,8 +114,22 @@ jobs:
           Invoke-WebRequest -Uri $pawnUrl -OutFile $pawnInstaller
           $pawnHeader = Get-Content -Path $pawnInstaller -AsByteStream -TotalCount 2
           if ($pawnHeader[0] -ne 0x4d -or $pawnHeader[1] -ne 0x5a) { throw "PawnIO release did not return a Windows executable." }
+          $pawnSignature = Get-AuthenticodeSignature -FilePath $pawnInstaller
+          if ($pawnSignature.Status -ne 'Valid') { throw "PawnIO installer signature verification failed: $($pawnSignature.Status)." }
 
           Copy-Item -Path "THIRD_PARTY_NOTICES.md" -Destination $output -Force
+
+          # Keep the actual licence texts of bundled NuGet dependencies with the artifact.
+          $licenseDir = Join-Path $output "licenses"
+          New-Item -ItemType Directory -Path $licenseDir -Force | Out-Null
+          $globalPackages = Join-Path $env:USERPROFILE ".nuget\packages"
+          foreach ($package in @("newtonsoft.json\13.0.3", "librehardwaremonitorlib\0.9.6", "pdfsharp-wpf\6.2.4")) {
+            $packageDir = Join-Path $globalPackages $package
+            if (-not (Test-Path $packageDir)) { continue }
+            Get-ChildItem -Path $packageDir -Recurse -File -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'licen' } |
+              Copy-Item -Destination $licenseDir -Force -ErrorAction SilentlyContinue
+          }
           & (Join-Path $tools "smartctl.exe") --version
       - name: Upload application
         uses: actions/upload-artifact@v4

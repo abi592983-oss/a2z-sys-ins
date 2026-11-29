@@ -31,11 +31,10 @@ namespace A2ZSysIns.Tests
             report.Measurements.Add(new Measurement { Target = "Storage SMART", Source = "Validation fixture", Status = "Observed", Reason = "Deterministic sample evidence." });
             report.Findings.Add(new Finding { Severity = "Attention", Title = "Storage warning requires review", Explanation = "The deterministic validation fixture includes a SMART warning.", Recommendation = "Confirm backups and investigate the drive.", Confidence = "High", ActionLevel = "Recommended" });
 
-            var outputDirectory = Path.Combine(Directory.GetCurrentDirectory(), "output", "pdf");
+            var outputDirectory = Path.Combine(AppContext.BaseDirectory, "output", "pdf");
             Directory.CreateDirectory(outputDirectory);
             var path = Path.Combine(outputDirectory, "A2Z-MVP-Validation-Report.pdf");
             if (File.Exists(path)) File.Delete(path);
-            try
             {
                 PdfReportService.GeneratePdfForValidationAsync(report, path, TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
                 Assert.IsTrue(File.Exists(path));
@@ -46,7 +45,6 @@ namespace A2ZSysIns.Tests
                     Assert.AreEqual("A2Z System Inspector - Computer Health Inspection Report", document.Info.Title);
                 }
             }
-            finally { }
         }
     }
 }

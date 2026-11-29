@@ -1,5 +1,7 @@
 # A2Z System Inspector — v2.4 Correlated Diagnostic Rules
 
+> Historical correlated-rule design note. The shipped report metadata is `RuleSetVersion = 2.5-customer-health` (`src/A2ZSysIns/Models.cs`). Where this note and the implemented rules differ, the code is authoritative. Event 18 is the core-rule exception described below.
+
 ## Design principle
 
 The Inspector does not convert one sensor value or one Windows event into a hardware diagnosis. The decision path is:
@@ -13,9 +15,9 @@ Missing data stays `Unavailable` / `Not measured`. It never becomes healthy or z
 Primary source: Windows System event log, provider `Microsoft-Windows-WHEA-Logger`, warning/error/critical levels, 30-day window.
 
 - Group by Event ID plus component/error-source/device identifiers when exposed.
-- One or two events remain informational unless an existing core critical rule applies.
+- One or two events of other signatures remain informational unless an existing core critical rule applies.
 - More than two occurrences of the same signature becomes `Attention`.
-- Event 18 remains handled by the existing core rule set.
+- Event 18 is handled by the core rule: one occurrence is `Attention`, two or more are `Critical` (`Scoring.AssessEvents`, `CustomerHealthAssessmentService.AddWindowsStability`).
 - A WHEA finding is evidence of a hardware error record, not automatic proof that a named physical component must be replaced.
 
 Fallback: none beyond the existing event-log reader/wevtutil strategy. If the provider cannot be read, record `Unavailable`.
