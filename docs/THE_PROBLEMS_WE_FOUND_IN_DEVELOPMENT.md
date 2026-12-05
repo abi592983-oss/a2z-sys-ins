@@ -199,3 +199,13 @@ This document is a permanent development history. Fixed problems are never delet
 - **Date fixed:** —
 - **Ever fixed:** No
 - **Fix / evidence:** The lab is useful for deterministic horizontal regression, but additional work is needed for true high-memory utilization, scenario-specific Windows events/PnP faults, controlled provider conflicts, and field-level fallback exhaustion.
+
+### DEV-020 — Aggressive LibreHardwareMonitorLib motherboard/controller/memory probing could trigger instant restarts on Windows 11 and modern hardware
+- **Problem:** `Collectors.CollectSensors` enabled `IsMotherboardEnabled`, `IsControllerEnabled`, and `IsMemoryEnabled` alongside CPU, GPU, and Storage. Probing Embedded Controller (EC), SMBus, and SuperIO sensors on some Windows 11 and modern hardware configurations can trigger a BSOD or instant system restart.
+- **Date identified:** 2026-12-05
+- **Area:** Sensors / Windows 11 & modern hardware compatibility
+- **Impact:** Running the application or sensor collection could cause the machine to restart unexpectedly.
+- **Status:** Partially addressed (sensor probing narrowed; physical re-test pending)
+- **Date fixed:** 2026-12-05
+- **Ever fixed:** Yes
+- **Fix / evidence:** Narrowed `Collectors.CollectSensors` in `src/A2ZSysIns/Collectors.cs` to probe only `IsCpuEnabled`, `IsGpuEnabled`, and `IsStorageEnabled`.

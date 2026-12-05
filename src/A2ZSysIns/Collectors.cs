@@ -190,7 +190,9 @@ namespace A2ZSysIns
                 // LibreHardwareMonitorLib is restored and shipped automatically with the app.
                 // Load by assembly name so the collector does not depend on a user-selected path.
                 var asm = Assembly.Load("LibreHardwareMonitorLib"); var type = asm.GetType("LibreHardwareMonitor.Hardware.Computer", true); computer = Activator.CreateInstance(type);
-                foreach (var p in new[] { "IsCpuEnabled", "IsGpuEnabled", "IsMemoryEnabled", "IsMotherboardEnabled", "IsStorageEnabled", "IsControllerEnabled" }) type.GetProperty(p)?.SetValue(computer, true, null);
+                // Probe CPU, GPU, and Storage sensors only; Motherboard/Controller/Memory (EC/SMBus/SuperIO)
+                // can trigger instant restarts or BSODs on some Windows 11 and modern hardware configurations.
+                foreach (var p in new[] { "IsCpuEnabled", "IsGpuEnabled", "IsStorageEnabled" }) type.GetProperty(p)?.SetValue(computer, true, null);
                 type.GetMethod("Open").Invoke(computer, null);
                 var values = new Dictionary<string, SensorRecord>();
                 for (var sample = 0; sample < 6; sample++)
